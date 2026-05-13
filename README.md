@@ -23,13 +23,11 @@ This project explores machine learning approaches for forecasting ERCOT coastal 
 
 ## Demo
 
-!\[Demo](screenshots/demo.png)
+![Demo](screenshots/demo.png)
 
-!\[Demo](screenshots/demo2.png)
+![Demo](screenshots/demo2.png)
 
-!\[Demo](screenshots/demo3.png)
-
-\---
+![Demo](screenshots/demo3.png)
 
 ## Running Locally
 
