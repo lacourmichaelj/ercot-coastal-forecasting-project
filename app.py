@@ -37,7 +37,9 @@ year = st.selectbox(
 selected = daily[daily["year"] == year]
 
 st.line_chart(
-    selected.set_index("date")["average_load"]
+    selected.set_index("date")["average_load"],
+    x_label="Date"
+    y_label="Average Daily Demand (MW)"
 )
 
 #Temperature Analysis
@@ -54,7 +56,7 @@ ORDER BY temperature;
 temperature = get_data(query)
 
 low, high = st.slider(
-    "Temperature Range (F)",
+    "Temperature Range (°F)",
     int(temperature["temperature"].min()),
     int(temperature["temperature"].max()),
     (11,107)
@@ -65,7 +67,10 @@ selected = temperature[
     (temperature["temperature"] <= high)
 ]
 
-st.line_chart(selected.set_index("temperature"))
+st.line_chart(selected.set_index("temperature"),
+x_label="Temperature (°F)",
+y_label="Average Electricity Demand (MW)"
+)
 
 #Machine learning performance
 
@@ -79,7 +84,12 @@ comparison = results.pivot(
     values="RMSE"
 )
 
-st.bar_chart(comparison)
+st.bar_chart(
+    comparison,
+    x_label="Machine Learning Model",
+    y_label="RMSE (MW)",
+    stack=False
+)
 
 model = st.selectbox(
     "Select Model",
@@ -98,11 +108,15 @@ else:
 
 rmse = comparison.loc[model, features]
 
-st.metric("RMSE", round(rmse, 2))
+st.metric("RMSE (MW)", round(rmse, 2))
 
 st.header("XGBoost Predictions")
 
 predictions = pd.read_csv("results/predictions.csv")
+
+predictions = predictions.rename(
+    columns={"coast_mw": "Actual Demand"}
+)
 
 predictions["timestamp"] = pd.to_datetime(
     predictions["timestamp"], utc=True
@@ -114,7 +128,9 @@ hours = st.selectbox(
 )
 
 st.line_chart(
-    predictions.tail(hours).set_index("timestamp")
+    predictions.tail(hours).set_index("timestamp"),
+    x_label="Date and Time",
+    y_label="Electricity Demand (MW)"
 )
 
 st.caption(
