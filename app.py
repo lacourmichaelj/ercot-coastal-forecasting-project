@@ -1,304 +1,130 @@
 import streamlit as st
 import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
-import seaborn as sns
-import xgboost as xgb
 
-from sklearn.linear_model import LinearRegression
-from sklearn.tree import DecisionTreeRegressor
-from sklearn.ensemble import RandomForestRegressor
-from sklearn.metrics import mean_squared_error
+from etl import read_query
 
-st.set_page_config(
-    page_title="ERCOT Coastal Load Forecasting",
-    layout="wide"
+st.set_page_config(layout="wide")
+
+st.title("ERCOT Energy Analytics Platform")
+
+database_url = st.secrets["DATABASE_URL"]
+
+@st.cache_data
+def get_data(query):
+    return read_query(database_url, query)
+
+#Historical electricity demand
+st.header("Historical Electricity Demand")
+
+query = """
+SELECT DATE(timestamp at TIME ZONE 'America/Chicago') AS date,
+    AVG(coast_mv) AS average_load
+FROM ercot.hourly_load
+GROUP BY date
+ORDER BY date;
+"""
+
+daily = get_data(query)
+
+daily["date"] = pd.to_datetime(daily["date])
+daily["year"] = daily["date"].dt.year
+
+year = st.selectbox(
+    "Select Year",
+    sorted(daily["year"].unique())
 )
 
-st.title("ERCOT Coastal Load Forecasting")
+selected = daily[daily["year"] == year]
 
-st.markdown("""
-This application compares several classical machine learning approaches
-for forecasting ERCOT coastal electricity demand using time-series
-feature engineering and regression models.
-""")
-
-# -----------------------------
-# Load and Clean Data
-# -----------------------------
-
-df = pd.read_csv('ercot_hourly_load_data.csv')
-
-df['Datetime'] = pd.to_datetime(df['Datetime'])
-
-df = df.set_index('Datetime')
-
-df = df[['COAST']]
-
-df.dropna(inplace=True)
-
-# -----------------------------
-# Exploratory Data Analysis
-# -----------------------------
-
-st.subheader("ERCOT Coastal Energy Use")
-
-fig1, ax1 = plt.subplots(figsize=(15, 5))
-
-ax1.plot(
-    df.index,
-    df['COAST'],
-    color='steelblue'
+st.line_chart(
+    selected.set_index("date")["average_load"]
 )
 
-ax1.set_title('ERCOT Coastal Energy Use in MW')
+#Temperature Analysis
+st.header("Temperature Sensitivity")
 
-st.pyplot(fig1)
+query = """
+SELECT ROUND(temperature_2m) AS temperature,
+    AVG(coast_mw) AS average_load
+FROM ercot.load_weather
+GROUP BY temperature
+ORDER BY temperature;
+"""
 
-st.subheader("Monthly Load Distribution")
+temperature = get_data(query)
 
-fig2, ax2 = plt.subplots(figsize=(10, 6))
-
-sns.boxplot(
-    data=df.reset_index(),
-    x=df.reset_index()['Datetime'].dt.month,
-    y='COAST',
-    palette='Blues',
-    ax=ax2
+low, high = st.slider(
+    "Temperature Range (F)",
+    int(temperature["temperature"].min()),
+    int(temperature["temperature"].max()),
+    (10,130)
 )
 
-ax2.set_title('ERCOT Coastal Load by Month')
-
-st.pyplot(fig2)
-
-# -----------------------------
-# Train / Test Split
-# -----------------------------
-
-train = df.loc[df.index < '2021-01-01']
-test = df.loc[df.index >= '2021-01-01']
-
-st.subheader("Train / Test Split")
-
-fig3, ax3 = plt.subplots(figsize=(15, 5))
-
-train.plot(ax=ax3, label='Training Set')
-test.plot(ax=ax3, label='Test Set')
-
-ax3.axvline(pd.Timestamp('2021-01-01'), color='black', ls='--')
-
-ax3.set_title('ERCOT Coast Data Train/Test Split')
-
-plt.legend()
-
-st.pyplot(fig3)
-
-# -----------------------------
-# Feature Engineering
-# -----------------------------
-
-def create_features(df):
-
-    df = df.copy()
-
-    df['hour'] = df.index.hour
-    df['dayofweek'] = df.index.dayofweek
-    df['quarter'] = df.index.quarter
-    df['month'] = df.index.month
-    df['year'] = df.index.year
-    df['dayofyear'] = df.index.dayofyear
-
-    return df
-
-train = create_features(train)
-test = create_features(test)
-
-train.dropna(inplace=True)
-test.dropna(inplace=True)
-
-FEATURES = [
-    'hour',
-    'dayofweek',
-    'quarter',
-    'month',
-    'year',
-    'dayofyear'
+selected = temperature[
+    (temperature["temperature"] >= low) &
+    (temperature["temperature"] <= high)
 ]
 
-TARGET = 'COAST'
+st.line_chart(selected.set_index("temperature"))
 
-X_train = train[FEATURES]
-y_train = train[TARGET]
+#Machine learning performance
 
-X_test = test[FEATURES]
-y_test = test[TARGET]
+st.header("Machine Learning Performance")
 
-# -----------------------------
-# Model Training
-# -----------------------------
+results = pd.read_csv("results/model_comparison.csv")
 
-models = {
-
-    "Linear Regression": LinearRegression(),
-
-    "Decision Tree": DecisionTreeRegressor(
-        max_depth=10,
-        random_state=42
-    ),
-
-    "Random Forest": RandomForestRegressor(
-        n_estimators=200,
-        max_depth=10,
-        random_state=42,
-        n_jobs=-1
-    ),
-
-    "XGBoost": xgb.XGBRegressor(
-        n_estimators=1000,
-        learning_rate=0.01,
-        max_depth=6,
-        subsample=0.8,
-        colsample_bytree=0.8,
-        early_stopping_rounds=50,
-        objective='reg:squarederror',
-        random_state=42
-    )
-}
-
-results = {}
-
-best_preds = None
-
-st.subheader("Model Training Results")
-
-for name, model in models.items():
-
-    with st.spinner(f"Training {name}..."):
-
-        if name == 'XGBoost':
-
-            model.fit(
-                X_train,
-                y_train,
-                eval_set=[(X_test, y_test)],
-                verbose=False
-            )
-
-        else:
-
-            model.fit(X_train, y_train)
-
-        preds = model.predict(X_test)
-
-        rmse = np.sqrt(mean_squared_error(y_test, preds))
-
-        results[name] = rmse
-
-        if name == 'XGBoost':
-            best_preds = preds
-
-results_df = pd.DataFrame.from_dict(
-    results,
-    orient='index',
-    columns=['RMSE']
+comparison = results.pivot(
+    index="Model",
+    columns="Features",
+    values="RMSE"
 )
 
-results_df = results_df.sort_values('RMSE')
+st.bar_chart(comparison)
 
-st.dataframe(results_df)
-
-# -----------------------------
-# RMSE Plot
-# -----------------------------
-
-fig4, ax4 = plt.subplots(figsize=(12, 5))
-
-results_df.plot(kind='bar', ax=ax4)
-
-plt.title('Model RMSE Comparison')
-
-plt.ylabel('RMSE')
-
-plt.xticks(rotation=0)
-
-plt.tight_layout()
-
-st.pyplot(fig4)
-
-# -----------------------------
-# Final Forecast Visualization
-# -----------------------------
-
-reg = models['XGBoost']
-
-test['prediction'] = reg.predict(X_test)
-
-st.subheader("XGBoost Forecast")
-
-fig5, ax5 = plt.subplots(figsize=(15, 5))
-
-ax5.plot(test.index, test['COAST'], color='black')
-
-ax5.plot(test.index, test['prediction'], color='red')
-
-ax5.set_title('ERCOT Coastal Load Forecast')
-
-plt.legend(['Actual Load', 'Predictions'])
-
-st.pyplot(fig5)
-
-# -----------------------------
-# Weekly Forecast Comparison
-# -----------------------------
-
-week = test.loc[
-    (test.index > '2021-04-01') &
-    (test.index < '2021-04-08')
-]
-
-st.subheader("Weekly Forecast Comparison")
-
-fig6, ax6 = plt.subplots(figsize=(15, 5))
-
-ax6.plot(week.index, week['COAST'], color='black')
-
-ax6.plot(week.index, week['prediction'], color='red')
-
-ax6.set_title('Weekly Forecast Comparison')
-
-plt.legend(['Actual Load', 'Predictions'])
-
-st.pyplot(fig6)
-
-# -----------------------------
-# Feature Importance
-# -----------------------------
-
-st.subheader("Feature Importance")
-
-fi = pd.DataFrame(
-    data=reg.feature_importances_,
-    index=reg.feature_names_in_,
-    columns=['importance']
+model = st.selectbox(
+    "Select Model",
+    results["Model"].unique()
 )
 
-fig7, ax7 = plt.subplots(figsize=(10, 5))
-
-fi.sort_values('importance').plot(
-    kind='barh',
-    ax=ax7,
-    title='Feature Importance'
+weather = st.checkbox(
+    "Include Weather Features",
+    value=True
 )
 
-st.pyplot(fig7)
+if weather:
+    features = "Calendar + Weather"
+else:
+    features = "Calendar"
 
-# -----------------------------
-# Conclusion
-# -----------------------------
+rmse = comparison.loc[model, features]
 
-st.subheader("Conclusion")
+st.metric("RMSE", round(rmse, 2))
 
-st.markdown("""
-XGBoost achieved the lowest RMSE among the evaluated models and most effectively captured recurring demand patterns in ERCOT coastal load data.
+st.header("XGBoost Predictions")
 
-""")
+predictions = pd.read_csv("results/predictions.csv")
+
+predictions["timestamp"] = pd.to_datetime(
+    predictions["timestamp"], utc=True
+)
+
+hours = st.selectbox(
+    "Number of Recent Hours",
+    [24, 168, 720]
+)
+
+st.line_chart(
+    predictions.tail(hours).set_index("timestamp)
+)
+
+st.caption(
+    "Predictions use historical weather data."
+)
+
+#Download results
+
+st.download_button(
+    "Download Model Results",
+    results.to_csv(index=False),
+    file_name="model_comparison.csv"
+)
