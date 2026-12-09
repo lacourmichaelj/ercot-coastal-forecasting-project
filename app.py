@@ -26,7 +26,7 @@ ORDER BY date;
 
 daily = get_data(query)
 
-daily["date"] = pd.to_datetime(daily["date])
+daily["date"] = pd.to_datetime(daily["date"])
 daily["year"] = daily["date"].dt.year
 
 year = st.selectbox(
