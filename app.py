@@ -18,7 +18,7 @@ st.header("Historical Electricity Demand")
 
 query = """
 SELECT DATE(timestamp at TIME ZONE 'America/Chicago') AS date,
-    AVG(coast_mv) AS average_load
+    AVG(coast_mw) AS average_load
 FROM ercot.hourly_load
 GROUP BY date
 ORDER BY date;
@@ -57,7 +57,7 @@ low, high = st.slider(
     "Temperature Range (F)",
     int(temperature["temperature"].min()),
     int(temperature["temperature"].max()),
-    (10,130)
+    (11,107)
 )
 
 selected = temperature[
@@ -114,7 +114,7 @@ hours = st.selectbox(
 )
 
 st.line_chart(
-    predictions.tail(hours).set_index("timestamp)
+    predictions.tail(hours).set_index("timestamp")
 )
 
 st.caption(
