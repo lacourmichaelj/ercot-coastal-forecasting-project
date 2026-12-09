@@ -38,7 +38,7 @@ selected = daily[daily["year"] == year]
 
 st.line_chart(
     selected.set_index("date")["average_load"],
-    x_label="Date"
+    x_label="Date",
     y_label="Average Daily Demand (MW)"
 )
 
